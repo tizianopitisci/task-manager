@@ -90,6 +90,13 @@ export default function Dashboard() {
     setRenamingId(null);
   }
 
+  async function deleteMap(id: number, name: string) {
+    if (!window.confirm(`Eliminare la mappa "${name}" e tutti i suoi task? L'operazione è irreversibile.`)) return;
+    await supabase.from("tasks").delete().eq("map_id", id);
+    await supabase.from("maps").delete().eq("id", id);
+    setMaps((prev) => prev.filter((m) => m.id !== id));
+  }
+
   async function logout() {
     await supabase.auth.signOut();
     window.location.href = "/login";
@@ -148,16 +155,26 @@ export default function Dashboard() {
                     : `${m.task_count} task attiv${m.task_count === 1 ? "o" : "i"}`}
                 </div>
 
-                <button
-                  className="absolute top-4 right-4 text-xs text-gray-300 hover:text-gray-600 opacity-0 group-hover:opacity-100 transition-opacity"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setRenamingId(m.id);
-                    setRenameValue(m.name);
-                  }}
-                >
-                  ✏️
-                </button>
+                <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button
+                    className="text-xs text-gray-300 hover:text-gray-600"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRenamingId(m.id);
+                      setRenameValue(m.name);
+                    }}
+                    title="Rinomina"
+                  >
+                    ✏️
+                  </button>
+                  <button
+                    className="text-xs text-gray-300 hover:text-red-500"
+                    onClick={(e) => { e.stopPropagation(); deleteMap(m.id, m.name); }}
+                    title="Elimina mappa"
+                  >
+                    🗑️
+                  </button>
+                </div>
               </div>
             ))}
 
