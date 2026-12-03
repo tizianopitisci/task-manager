@@ -656,6 +656,148 @@ function getDescendants(allTasks: Task[], parentId: string): Task[] {
   return result;
 }
 
+// ================= GANTT VIEW =================
+function GanttView({
+  tasks,
+  showCompleted,
+  mapFont,
+  nodeAccentColor,
+}: {
+  tasks: Task[];
+  showCompleted: boolean;
+  mapFont: string;
+  nodeAccentColor: string;
+}) {
+  const visible = showCompleted ? tasks : tasks.filter((t) => !t.completed);
+  const withDue = visible.filter((t) => !!t.due_at);
+
+  const tasksById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+
+  const today = DateTime.now().setZone("Europe/Rome").startOf("day");
+
+  const sorted = useMemo(
+    () => [...withDue].sort((a, b) => new Date(a.due_at!).getTime() - new Date(b.due_at!).getTime()),
+    [withDue],
+  );
+
+  // Date range: 7 days before today → latest due + 14 days (min 30 days forward)
+  const minDate = today.minus({ days: 7 });
+  const latestDue = sorted.length
+    ? DateTime.fromISO(sorted[sorted.length - 1].due_at!).setZone("Europe/Rome").startOf("day")
+    : today.plus({ days: 30 });
+  const maxDate = DateTime.max(latestDue.plus({ days: 14 }), today.plus({ days: 30 }));
+  const totalDays = maxDate.diff(minDate, "days").days;
+
+  const toPercent = (dt: DateTime) =>
+    Math.max(0, Math.min(100, (dt.diff(minDate, "days").days / totalDays) * 100));
+
+  const todayPct = toPercent(today);
+
+  // Week ticks for x-axis
+  const ticks: DateTime[] = [];
+  let tick = minDate.startOf("week");
+  while (tick <= maxDate) {
+    if (tick >= minDate) ticks.push(tick);
+    tick = tick.plus({ days: 7 });
+  }
+
+  if (sorted.length === 0) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center text-sm text-gray-400 pt-16">
+        Nessun task con scadenza da mostrare.
+      </div>
+    );
+  }
+
+  return (
+    <div className="absolute inset-0 overflow-auto pt-16 pb-10" style={{ fontFamily: mapFont }}>
+      <div className="min-w-[600px]">
+        {/* x-axis header */}
+        <div className="flex border-b border-gray-200 pb-1 mb-1 sticky top-0 bg-white/95 backdrop-blur-sm z-10">
+          <div className="w-48 shrink-0 px-3 text-xs font-semibold uppercase tracking-wide text-gray-400">Task</div>
+          <div className="relative flex-1 h-6">
+            {ticks.map((t) => (
+              <span
+                key={t.toISO()}
+                className="absolute text-xs text-gray-400 -translate-x-1/2"
+                style={{ left: `${toPercent(t)}%` }}
+              >
+                {t.toFormat("d MMM", { locale: "it" })}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Rows */}
+        {sorted.map((task) => {
+          const due = DateTime.fromISO(task.due_at!).setZone("Europe/Rome").startOf("day");
+          const duePct = toPercent(due);
+          const isOverdue = due < today && !task.completed;
+          const isDueToday = due.hasSame(today, "day");
+
+          // Bar: future → today→due; overdue → due→today
+          const barStart = isOverdue ? duePct : todayPct;
+          const barEnd = isOverdue ? todayPct : duePct;
+          const barWidth = Math.max(0.5, barEnd - barStart);
+
+          const dotColor = isOverdue
+            ? "bg-red-500"
+            : isDueToday
+              ? "bg-amber-400"
+              : "bg-emerald-400";
+          const barColor = isOverdue ? "bg-red-200" : isDueToday ? "bg-amber-100" : "bg-emerald-100";
+
+          const parent = task.parent_id ? tasksById.get(task.parent_id) : null;
+
+          return (
+            <div key={task.id} className="flex items-center border-b border-gray-100 h-10 hover:bg-gray-50">
+              {/* Name */}
+              <div className="w-48 shrink-0 px-3 overflow-hidden">
+                <div className={["text-sm truncate uppercase", task.completed ? "line-through text-gray-400" : "text-gray-800"].join(" ")}>
+                  {task.title}
+                </div>
+                {parent && (
+                  <div className="text-xs text-gray-400 truncate uppercase">{parent.title}</div>
+                )}
+              </div>
+
+              {/* Timeline */}
+              <div className="relative flex-1 h-full">
+                {/* today line */}
+                <div
+                  className="absolute top-0 bottom-0 w-px bg-red-300 z-10"
+                  style={{ left: `${todayPct}%` }}
+                />
+
+                {/* Bar */}
+                <div
+                  className={["absolute top-1/2 -translate-y-1/2 h-2 rounded-full", barColor].join(" ")}
+                  style={{ left: `${barStart}%`, width: `${barWidth}%` }}
+                />
+
+                {/* Dot at due date */}
+                <div
+                  className={["absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-white shadow-sm z-20", dotColor].join(" ")}
+                  style={{ left: `${duePct}%` }}
+                  title={due.toFormat("d MMMM yyyy", { locale: "it" })}
+                />
+
+                {/* Due label */}
+                <span
+                  className="absolute top-1/2 -translate-y-1/2 text-xs text-gray-500 ml-2"
+                  style={{ left: `${duePct}%`, paddingLeft: "10px" }}
+                >
+                  {due.toFormat("d/M")}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ================= TREE VIEW (mobile) =================
 function TreeView({
   tasks,
@@ -1238,7 +1380,7 @@ export default function MapPage() {
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesTaskId, setNotesTaskId] = useState<string | null>(null);
 
-  const [viewMode, setViewMode] = useState<"map" | "tree" | "list">(() =>
+  const [viewMode, setViewMode] = useState<"map" | "tree" | "gantt" | "list">(() =>
     typeof window !== "undefined" && window.innerWidth < 768 ? "tree" : "map"
   );
 
@@ -1950,6 +2092,7 @@ export default function MapPage() {
         <div className="flex overflow-hidden rounded-xl border border-gray-200 bg-white/90 shadow-sm backdrop-blur-sm">
           <button onClick={() => setViewMode("map")} className={`px-3 py-1.5 transition-colors ${viewMode === "map" ? "bg-gray-900 text-white" : "text-gray-500 hover:text-gray-800"}`}>🗺</button>
           <button onClick={() => setViewMode("tree")} className={`px-3 py-1.5 transition-colors ${viewMode === "tree" ? "bg-gray-900 text-white" : "text-gray-500 hover:text-gray-800"}`}>📋</button>
+          <button onClick={() => setViewMode("gantt")} className={`px-3 py-1.5 transition-colors ${viewMode === "gantt" ? "bg-gray-900 text-white" : "text-gray-500 hover:text-gray-800"}`}>📅</button>
           <button onClick={() => setViewMode("list")} className={`px-3 py-1.5 transition-colors ${viewMode === "list" ? "bg-gray-900 text-white" : "text-gray-500 hover:text-gray-800"}`}>📧</button>
         </div>
       </div>
@@ -2064,6 +2207,17 @@ export default function MapPage() {
           <div className="mt-4 border-t border-gray-100 pt-4">
             <button onClick={logout} className="text-sm text-red-500 hover:text-red-700">Logout</button>
           </div>
+        </div>
+      )}
+
+      {viewMode === "gantt" && (
+        <div className="absolute inset-0 z-10 bg-white">
+          <GanttView
+            tasks={visibleTasks}
+            showCompleted={showCompleted}
+            mapFont={mapFont}
+            nodeAccentColor={nodeAccentColor}
+          />
         </div>
       )}
 
