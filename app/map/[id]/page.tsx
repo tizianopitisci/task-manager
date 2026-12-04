@@ -701,6 +701,39 @@ function GanttView({
     tick = tick.plus({ days: 7 });
   }
 
+  // Group tasks by their top-level parent (direct child of root or root-level task)
+  const topLevelParents = useMemo(() => {
+    // Find root-level tasks (parent_id = null) — these are the section headers
+    const roots = new Set(tasks.filter((t) => t.parent_id === null).map((t) => t.id));
+
+    // For each task with due_at, find its "group ancestor" = closest ancestor that is root-level
+    const getGroupId = (task: Task): string | null => {
+      if (!task.parent_id) return task.id; // it IS the root
+      const parent = tasksById.get(task.parent_id);
+      if (!parent) return null;
+      if (roots.has(parent.id)) return parent.id; // parent is root → group by parent
+      // Go up one more level
+      const grandparent = parent.parent_id ? tasksById.get(parent.parent_id) : null;
+      if (grandparent && roots.has(grandparent.id)) return grandparent.id;
+      return parent.id; // fallback
+    };
+
+    // Build ordered groups (preserve sort order of tasks)
+    const groupOrder: string[] = [];
+    const groups = new Map<string, Task[]>();
+
+    for (const task of sorted) {
+      const groupId = getGroupId(task) ?? "__none__";
+      if (!groups.has(groupId)) {
+        groupOrder.push(groupId);
+        groups.set(groupId, []);
+      }
+      groups.get(groupId)!.push(task);
+    }
+
+    return { groupOrder, groups };
+  }, [sorted, tasks, tasksById]);
+
   if (sorted.length === 0) {
     return (
       <div className="absolute inset-0 flex items-center justify-center text-sm text-gray-400 pt-16">
@@ -708,6 +741,48 @@ function GanttView({
       </div>
     );
   }
+
+  const renderTaskRow = (task: Task) => {
+    const due = DateTime.fromISO(task.due_at!).setZone("Europe/Rome").startOf("day");
+    const duePct = toPercent(due);
+    const isOverdue = due < today && !task.completed;
+    const isDueToday = due.hasSame(today, "day");
+
+    const barStart = isOverdue ? duePct : todayPct;
+    const barEnd = isOverdue ? todayPct : duePct;
+    const barWidth = Math.max(0.5, barEnd - barStart);
+
+    const dotColor = isOverdue ? "bg-red-500" : isDueToday ? "bg-amber-400" : "bg-emerald-400";
+    const barColor = isOverdue ? "bg-red-200" : isDueToday ? "bg-amber-100" : "bg-emerald-100";
+
+    return (
+      <div key={task.id} className="flex items-center border-b border-gray-100 h-10 hover:bg-gray-50">
+        <div className="w-48 shrink-0 px-3 overflow-hidden">
+          <div className={["text-sm truncate uppercase", task.completed ? "line-through text-gray-400" : "text-gray-800"].join(" ")}>
+            {task.title}
+          </div>
+        </div>
+        <div className="relative flex-1 h-full">
+          <div className="absolute top-0 bottom-0 w-px bg-red-300 z-10" style={{ left: `${todayPct}%` }} />
+          <div
+            className={["absolute top-1/2 -translate-y-1/2 h-2 rounded-full", barColor].join(" ")}
+            style={{ left: `${barStart}%`, width: `${barWidth}%` }}
+          />
+          <div
+            className={["absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-white shadow-sm z-20", dotColor].join(" ")}
+            style={{ left: `${duePct}%` }}
+            title={due.toFormat("d MMMM yyyy", { locale: "it" })}
+          />
+          <span
+            className="absolute top-1/2 -translate-y-1/2 text-xs text-gray-500 ml-2"
+            style={{ left: `${duePct}%`, paddingLeft: "10px" }}
+          >
+            {due.toFormat("d/M")}
+          </span>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="absolute inset-0 overflow-auto pt-16 pb-10" style={{ fontFamily: mapFont }}>
@@ -728,68 +803,28 @@ function GanttView({
           </div>
         </div>
 
-        {/* Rows */}
-        {sorted.map((task) => {
-          const due = DateTime.fromISO(task.due_at!).setZone("Europe/Rome").startOf("day");
-          const duePct = toPercent(due);
-          const isOverdue = due < today && !task.completed;
-          const isDueToday = due.hasSame(today, "day");
-
-          // Bar: future → today→due; overdue → due→today
-          const barStart = isOverdue ? duePct : todayPct;
-          const barEnd = isOverdue ? todayPct : duePct;
-          const barWidth = Math.max(0.5, barEnd - barStart);
-
-          const dotColor = isOverdue
-            ? "bg-red-500"
-            : isDueToday
-              ? "bg-amber-400"
-              : "bg-emerald-400";
-          const barColor = isOverdue ? "bg-red-200" : isDueToday ? "bg-amber-100" : "bg-emerald-100";
-
-          const parent = task.parent_id ? tasksById.get(task.parent_id) : null;
+        {/* Grouped rows */}
+        {topLevelParents.groupOrder.map((groupId) => {
+          const groupTasks = topLevelParents.groups.get(groupId)!;
+          const groupLabel = groupId === "__none__"
+            ? null
+            : (tasksById.get(groupId)?.title ?? null);
 
           return (
-            <div key={task.id} className="flex items-center border-b border-gray-100 h-10 hover:bg-gray-50">
-              {/* Name */}
-              <div className="w-48 shrink-0 px-3 overflow-hidden">
-                <div className={["text-sm truncate uppercase", task.completed ? "line-through text-gray-400" : "text-gray-800"].join(" ")}>
-                  {task.title}
+            <div key={groupId}>
+              {/* Group header */}
+              {groupLabel && (
+                <div className="flex items-center border-b border-gray-200 bg-gray-50 h-8">
+                  <div className="w-48 shrink-0 px-3">
+                    <span className="text-xs font-bold uppercase tracking-widest text-gray-500">{groupLabel}</span>
+                  </div>
+                  <div className="relative flex-1 h-full">
+                    {/* today line through header too */}
+                    <div className="absolute top-0 bottom-0 w-px bg-red-200 z-10" style={{ left: `${todayPct}%` }} />
+                  </div>
                 </div>
-                {parent && (
-                  <div className="text-xs text-gray-400 truncate uppercase">{parent.title}</div>
-                )}
-              </div>
-
-              {/* Timeline */}
-              <div className="relative flex-1 h-full">
-                {/* today line */}
-                <div
-                  className="absolute top-0 bottom-0 w-px bg-red-300 z-10"
-                  style={{ left: `${todayPct}%` }}
-                />
-
-                {/* Bar */}
-                <div
-                  className={["absolute top-1/2 -translate-y-1/2 h-2 rounded-full", barColor].join(" ")}
-                  style={{ left: `${barStart}%`, width: `${barWidth}%` }}
-                />
-
-                {/* Dot at due date */}
-                <div
-                  className={["absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-white shadow-sm z-20", dotColor].join(" ")}
-                  style={{ left: `${duePct}%` }}
-                  title={due.toFormat("d MMMM yyyy", { locale: "it" })}
-                />
-
-                {/* Due label */}
-                <span
-                  className="absolute top-1/2 -translate-y-1/2 text-xs text-gray-500 ml-2"
-                  style={{ left: `${duePct}%`, paddingLeft: "10px" }}
-                >
-                  {due.toFormat("d/M")}
-                </span>
-              </div>
+              )}
+              {groupTasks.map(renderTaskRow)}
             </div>
           );
         })}
