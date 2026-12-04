@@ -810,9 +810,9 @@ function GanttView({
             <div key={groupId}>
               {/* Group header */}
               {groupLabel && (
-                <div className="flex items-center border-b border-gray-200 bg-gray-50 h-8">
+                <div className="flex items-center border-b border-gray-300 bg-gray-100 h-9">
                   <div className="w-48 shrink-0 px-3">
-                    <span className="text-xs font-bold uppercase tracking-widest text-gray-500">{groupLabel}</span>
+                    <span className="text-sm font-black uppercase tracking-wide text-gray-800">{groupLabel}</span>
                   </div>
                   <div className="relative flex-1 h-full">
                     {/* today line through header too */}
