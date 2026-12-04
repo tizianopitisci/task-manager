@@ -701,29 +701,13 @@ function GanttView({
     tick = tick.plus({ days: 7 });
   }
 
-  // Group tasks by their top-level parent (direct child of root or root-level task)
+  // Group tasks by their direct parent
   const topLevelParents = useMemo(() => {
-    // Find root-level tasks (parent_id = null) — these are the section headers
-    const roots = new Set(tasks.filter((t) => t.parent_id === null).map((t) => t.id));
-
-    // For each task with due_at, find its "group ancestor" = closest ancestor that is root-level
-    const getGroupId = (task: Task): string | null => {
-      if (!task.parent_id) return task.id; // it IS the root
-      const parent = tasksById.get(task.parent_id);
-      if (!parent) return null;
-      if (roots.has(parent.id)) return parent.id; // parent is root → group by parent
-      // Go up one more level
-      const grandparent = parent.parent_id ? tasksById.get(parent.parent_id) : null;
-      if (grandparent && roots.has(grandparent.id)) return grandparent.id;
-      return parent.id; // fallback
-    };
-
-    // Build ordered groups (preserve sort order of tasks)
     const groupOrder: string[] = [];
     const groups = new Map<string, Task[]>();
 
     for (const task of sorted) {
-      const groupId = getGroupId(task) ?? "__none__";
+      const groupId = task.parent_id ?? "__none__";
       if (!groups.has(groupId)) {
         groupOrder.push(groupId);
         groups.set(groupId, []);
@@ -732,7 +716,7 @@ function GanttView({
     }
 
     return { groupOrder, groups };
-  }, [sorted, tasks, tasksById]);
+  }, [sorted, tasksById]);
 
   if (sorted.length === 0) {
     return (
