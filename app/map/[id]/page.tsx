@@ -701,13 +701,25 @@ function GanttView({
     tick = tick.plus({ days: 7 });
   }
 
-  // Group tasks by their direct parent
+  // Group tasks by their level-1 ancestor (direct child of root)
   const topLevelParents = useMemo(() => {
+    const rootId = tasks.find((t) => t.parent_id === null)?.id;
+
+    const getLevel1Id = (task: Task): string => {
+      let current = task;
+      while (current.parent_id && current.parent_id !== rootId) {
+        const parent = tasksById.get(current.parent_id);
+        if (!parent) break;
+        current = parent;
+      }
+      return current.id;
+    };
+
     const groupOrder: string[] = [];
     const groups = new Map<string, Task[]>();
 
     for (const task of sorted) {
-      const groupId = task.parent_id ?? "__none__";
+      const groupId = getLevel1Id(task);
       if (!groups.has(groupId)) {
         groupOrder.push(groupId);
         groups.set(groupId, []);
@@ -716,7 +728,7 @@ function GanttView({
     }
 
     return { groupOrder, groups };
-  }, [sorted, tasksById]);
+  }, [sorted, tasks, tasksById]);
 
   if (sorted.length === 0) {
     return (
