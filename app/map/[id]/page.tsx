@@ -704,15 +704,13 @@ function GanttView({
     tick = tick.plus({ days: 7 });
   }
 
-  // Group tasks by their level-1 ancestor (direct child of root)
+  // Group tasks by their level-1 ancestor (walk up until parent_id === null)
   const topLevelParents = useMemo(() => {
-    const rootId = tasks.find((t) => t.parent_id === null)?.id;
-
     const getLevel1Id = (task: Task): string => {
       let current = task;
-      while (current.parent_id && current.parent_id !== rootId) {
+      while (current.parent_id !== null) {
         const parent = tasksById.get(current.parent_id);
-        if (!parent) break;
+        if (!parent) break; // parent missing, stop here
         current = parent;
       }
       return current.id;
