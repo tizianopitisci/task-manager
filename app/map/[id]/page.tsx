@@ -659,11 +659,13 @@ function getDescendants(allTasks: Task[], parentId: string): Task[] {
 // ================= GANTT VIEW =================
 function GanttView({
   tasks,
+  allTasks,
   showCompleted,
   mapFont,
   nodeAccentColor,
 }: {
   tasks: Task[];
+  allTasks: Task[];
   showCompleted: boolean;
   mapFont: string;
   nodeAccentColor: string;
@@ -671,7 +673,8 @@ function GanttView({
   const visible = showCompleted ? tasks : tasks.filter((t) => !t.completed);
   const withDue = visible.filter((t) => !!t.due_at);
 
-  const tasksById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  // Use ALL tasks (unfiltered) for tree traversal so completed parent nodes are still found
+  const tasksById = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
 
   const today = DateTime.now().setZone("Europe/Rome").startOf("day");
 
@@ -2245,6 +2248,7 @@ export default function MapPage() {
         <div className="absolute inset-0 z-10 bg-white">
           <GanttView
             tasks={visibleTasks}
+            allTasks={tasks}
             showCompleted={showCompleted}
             mapFont={mapFont}
             nodeAccentColor={nodeAccentColor}
